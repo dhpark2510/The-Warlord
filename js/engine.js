@@ -29,7 +29,7 @@ const risky = (S, x, y) => (hot(S) && tile(S, x, y) === 'v') || rocks(S).some(p 
 // 초록 수정: 짝수 라운드가 끝날 때 3칸 안에서 가장 가까운 하나에게 번개를 친다(같은 거리면 체력이 적은 쪽)
 function zaps(S) {
   const Z = []; if (!hot(S)) return Z;
-  for (let y = 0; y < S.H; y++) for (let x = 0; x < W; x++) if (tile(S, x, y) === 'Z') { const u = S.units.filter(o => !o.caged && !o.down && (isHero(o) || o.awake || o.side === 'hero') && cheb(o, { x, y }) <= 3).sort((a, b) => cheb(a, { x, y }) - cheb(b, { x, y }) || a.hp - b.hp)[0]; if (u) Z.push({ x, y, id: u.id }); }
+  for (let y = 0; y < S.H; y++) for (let x = 0; x < W; x++) if (tile(S, x, y) === 'Z') { const u = S.units.filter(o => !o.caged && !o.down && (isHero(o) || o.awake || o.side === 'hero') && inReach(S, { x, y }, o, 3)).sort((a, b) => cheb(a, { x, y }) - cheb(b, { x, y }) || a.hp - b.hp)[0]; if (u) Z.push({ x, y, id: u.id }); }
   return Z;
 }
 const gangs = ['g0', 'g1', 'g2'], isGang = u => gangs.includes(u.side); // 대두목, 주술사, 선동꾼의 패거리
@@ -42,7 +42,19 @@ function los(S, a, b) {
   return true;
 }
 const sees = (S, a, b) => los(S, a, b) || los(S, b, a);
-const inReach = (S, a, b, r) => cheb(a, b) <= r && (cheb(a, b) <= 1 || sees(S, a, b));
+// 공격이 지나갈 수 있는가: 두 칸의 가운데를 이은 곧은 선이 벽, 문, 돌무더기를 지나면 막힌다.
+// 한쪽이 트인 모퉁이를 스치는 것은 되고, 막힌 두 칸이 맞닿은 모서리 사이로는 안 된다. 시야(sees)는 이보다 너그럽다
+function clear(S, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, E = 1e-9, graze = [];
+  for (let y = Math.min(a.y, b.y); y <= Math.max(a.y, b.y); y++) for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) {
+    if ((x === a.x && y === a.y) || (x === b.x && y === b.y) || !opaque(tile(S, x, y))) continue;
+    let t0 = 0, t1 = 1; for (const [d, c] of [[dx, x - a.x], [dy, y - a.y]]) if (d) { const p = (c - .5) / d, q = (c + .5) / d; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); }
+    if (t1 - t0 > E) return false;
+    if (t1 - t0 > -E) { if (graze.some(t => Math.abs(t - t0) < E)) return false; graze.push(t0); }
+  }
+  return true;
+}
+const inReach = (S, a, b, r) => cheb(a, b) <= r && clear(S, a, b);
 const stat = (S, u, k) => {
   const d = def(u); let v = d[k] || 0;
   if (isHero(u)) {
@@ -162,8 +174,8 @@ function hurt(S, u, n, src, ev, raw) {
 function heal(S, u, n, ev) { const b = u.hp; u.hp = Math.min(u.max, u.hp + n); if (u.hp > b) ev.push({ t: 'heal', id: u.id, n: u.hp - b }); }
 function burst(S, x, y, src, ev) {
   setTile(S, x, y, '.'); ev.push({ t: 'burst', x, y }); noise(S, 1, ev);
-  for (const u of S.units.filter(u => cheb(u, { x, y }) <= 1 && !u.caged)) hurt(S, u, 3, src, ev);
-  for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (tile(S, a, b) === 'm') burst(S, a, b, src, ev);
+  for (const u of S.units.filter(u => inReach(S, { x, y }, u, 1) && !u.caged)) hurt(S, u, 3, src, ev);
+  for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (tile(S, a, b) === 'm' && clear(S, { x, y }, { x: a, y: b })) burst(S, a, b, src, ev);
 }
 function shove(S, u, dx, dy, n, src, ev, stopAt) {
   if (def(u).firm) n = Math.min(n, 1); // 버티는 적은 한 칸만 밀리거나 끌린다
@@ -172,7 +184,7 @@ function shove(S, u, dx, dy, n, src, ev, stopAt) {
     if (!get(S, u.id) || u.down) return; const x = u.x + dx, y = u.y + dy; if (stopAt && x === stopAt.x && y === stopAt.y) break;
     const c = tile(S, x, y), o = at(S, x, y);
     if (c === 'm') { flush(); burst(S, x, y, src, ev); return; }
-    if (solid(c)) { flush(); hurt(S, u, 2 + bonus, src, ev, true); return; }
+    if (solid(c) || !clear(S, u, { x, y })) { flush(); hurt(S, u, 2 + bonus, src, ev, true); return; }
     if (o) { flush(); hurt(S, u, 1 + bonus, src, ev, true); if (foe(src, o)) hurt(S, o, 1 + bonus, src, ev, true); return; }
     if (c === 'o') {
       if (def(u).boss || isHero(u)) { flush(); hurt(S, u, def(u).boss ? 6 : 4, src, ev, true); return; }
@@ -190,7 +202,7 @@ const skillsOf = (S, u) => D.HEROES[u.kind].skills.concat(S.unlocked.includes(D.
 const usable = (S, u) => S.phase === 'play' && !u.done && !u.acted && !u.down && !u.caged;
 const known = (S, u) => S.seen[u.y * W + u.x];
 const freeAt = (S, x, y) => walk(tile(S, x, y)) && !at(S, x, y);
-function spotNear(S, c, from) { const a = []; for (let y = c.y - 1; y <= c.y + 1; y++) for (let x = c.x - 1; x <= c.x + 1; x++) if (freeAt(S, x, y)) a.push({ x, y, d: Math.hypot(x - from.x, y - from.y) }); return a.sort((p, q) => p.d - q.d)[0]; }
+function spotNear(S, c, from) { const a = []; for (let y = c.y - 1; y <= c.y + 1; y++) for (let x = c.x - 1; x <= c.x + 1; x++) if (freeAt(S, x, y) && clear(S, c, { x, y })) a.push({ x, y, d: Math.hypot(x - from.x, y - from.y) }); return a.sort((p, q) => p.d - q.d)[0]; }
 // 부름을 받은 이들이 설 자리. 곁이 막혀 있으면 걸어서 닿는 가까운 칸으로 넓혀, 빠지는 이가 없게 한다
 function musterSpot(S, B) { const d = field(S, B), t = { x: 4, y: B.y + 4 }; return Object.keys(d).map(k => { const [x, y] = k.split(',').map(Number); return { x, y, c: cheb(B, { x, y }) > 1 ? d[k] : 1, h: Math.hypot(x - t.x, y - t.y) }; }).filter(p => freeAt(S, p.x, p.y) && tile(S, p.x, p.y) !== 'X').sort((p, q) => p.c - q.c || p.h - q.h)[0]; }
 function lane(S, u, dx, dy, r) { const a = []; for (let i = 1; i <= r; i++) { const x = u.x + dx * i, y = u.y + dy * i; if (solid(tile(S, x, y))) break; a.push({ x, y }); } return a; }
@@ -201,7 +213,7 @@ function targets(S, u, act) {
   if (!usable(S, u)) return []; const vis = S.units.filter(o => foe(u, o) && known(S, o)), T = [];
   if (act === 'attack') {
     const r = stat(S, u, 'reach'); vis.forEach(o => { if (inReach(S, u, o, r)) T.push({ x: o.x, y: o.y, id: o.id, n: dealt(S, o, atkDmg(S, u, o)) }); });
-    for (let y = u.y - r; y <= u.y + r; y++) for (let x = u.x - r; x <= u.x + r; x++) if (tile(S, x, y) === 'm' && S.seen[y * W + x] && sees(S, u, { x, y })) T.push({ x, y, shroom: 1 });
+    for (let y = u.y - r; y <= u.y + r; y++) for (let x = u.x - r; x <= u.x + r; x++) if (tile(S, x, y) === 'm' && S.seen[y * W + x] && clear(S, u, { x, y })) T.push({ x, y, shroom: 1 });
     return T;
   }
   if (act === 'use') {
@@ -218,11 +230,11 @@ function targets(S, u, act) {
   }
   if (act === 'mob') area((x, y) => freeAt(S, x, y) && sees(S, u, { x, y }));
   if (act === 'whelp' && S.units.filter(o => o.kind === 'whelp' && !o.free).length < 2) area((x, y) => freeAt(S, x, y) && sees(S, u, { x, y }));
-  if (act === 'dragon') area((x, y) => tile(S, x, y) !== '#' && sees(S, u, { x, y }));
-  if (act === 'shadow') vis.forEach(o => { if (cheb(o, u) <= r && spotNear(S, o, u)) T.push({ x: o.x, y: o.y, id: o.id, n: dealt(S, o, 5) }); });
-  if (act === 'crescent' && vis.some(o => cheb(o, u) <= 1)) T.push({ x: u.x, y: u.y, self: 1 });
-  if (act === 'fear' && vis.some(o => cheb(o, u) <= 2)) T.push({ x: u.x, y: u.y, self: 1 });
-  if (act === 'bash') vis.forEach(o => { if (cheb(o, u) <= 1) T.push({ x: o.x, y: o.y, id: o.id, n: dealt(S, o, 2) }); });
+  if (act === 'dragon') area((x, y) => !opaque(tile(S, x, y)) && clear(S, u, { x, y }));
+  if (act === 'shadow') vis.forEach(o => { if (inReach(S, u, o, r) && spotNear(S, o, u)) T.push({ x: o.x, y: o.y, id: o.id, n: dealt(S, o, 5) }); });
+  if (act === 'crescent' && vis.some(o => inReach(S, u, o, 1))) T.push({ x: u.x, y: u.y, self: 1 });
+  if (act === 'fear' && vis.some(o => inReach(S, u, o, 2))) T.push({ x: u.x, y: u.y, self: 1 });
+  if (act === 'bash') vis.forEach(o => { if (inReach(S, u, o, 1)) T.push({ x: o.x, y: o.y, id: o.id, n: dealt(S, o, 2) }); });
   if (act === 'order') active(S).forEach(o => { if (o !== u && o.done && cheb(o, u) <= r) T.push({ x: o.x, y: o.y, id: o.id }); });
   if (act === 'wave') for (const [dx, dy] of N4) { const l = lane(S, u, dx, dy, r); if (l.some(p => { const o = at(S, p.x, p.y); return o && !o.down && known(S, o) && (foe(u, o) || (o.side === 'hero' && o.hp < o.max)); })) l.forEach(p => { const o = at(S, p.x, p.y); if (S.seen[p.y * W + p.x]) T.push({ x: p.x, y: p.y, n: o && foe(u, o) && known(S, o) ? dealt(S, o, 2) : 0 }); }); }
   if (act === 'spring' && S.units.some(o => o.side === 'hero' && !o.down && !o.caged && cheb(o, u) <= 2 && (o.hp < o.max || o.root))) T.push({ x: u.x, y: u.y, self: 1 });
@@ -231,7 +243,7 @@ function targets(S, u, act) {
   if (act === 'feed') S.units.forEach(o => { if (cheb(o, u) <= r && known(S, o) && !o.down && !o.caged && ((o.side === 'hero' && o.hp < o.max) || o.kind === 'drake')) T.push({ x: o.x, y: o.y, id: o.id }); });
   return T;
 }
-const flank = (S, u, o) => u.kind === 'blade' && S.units.some(a => a !== u && a.side === 'hero' && !a.down && !a.caged && cheb(a, o) <= 1);
+const flank = (S, u, o) => u.kind === 'blade' && S.units.some(a => a !== u && a.side === 'hero' && !a.down && !a.caged && inReach(S, a, o, 1));
 const brave = (S, u) => u.kind === 'witch' && active(S).some(a => a !== u && cheb(a, u) <= 1);
 const atkDmg = (S, u, o) => stat(S, u, 'dmg') + (flank(S, u, o) ? 2 : 0) + (brave(S, u) ? 1 : 0);
 
@@ -257,15 +269,15 @@ function act(S, id, a, x, y) {
     if (a === 'chain') { hurt(S, o, 2, u, ev); if (get(S, o.id)) shove(S, o, -dx, -dy, 4, u, ev, { x: u.x, y: u.y }); }
     if (a === 'mob') { const m = spawn(S, 'horde', x, y); ev.push({ t: 'spawn', id: m.id }); }
     if (a === 'whelp') { const m = spawn(S, 'whelp', x, y); ev.push({ t: 'spawn', id: m.id }); }
-    if (a === 'dragon') { S.units.filter(o => cheb(o, { x, y }) <= 1 && foe(u, o)).forEach(o => hurt(S, o, 6, u, ev)); for (let b = y - 1; b <= y + 1; b++) for (let c = x - 1; c <= x + 1; c++) if (tile(S, c, b) === 'm') burst(S, c, b, u, ev); }
+    if (a === 'dragon') { S.units.filter(o => inReach(S, { x, y }, o, 1) && foe(u, o)).forEach(o => hurt(S, o, 6, u, ev)); for (let b = y - 1; b <= y + 1; b++) for (let c = x - 1; c <= x + 1; c++) if (tile(S, c, b) === 'm' && clear(S, { x, y }, { x: c, y: b })) burst(S, c, b, u, ev); }
     if (a === 'shadow') { const s = spotNear(S, o, u); u.x = s.x; u.y = s.y; ev.push({ t: 'blink', id, x: s.x, y: s.y }); hurt(S, o, 5, u, ev); }
     if (a === 'bash') { hurt(S, o, 2, u, ev); if (get(S, o.id)) { o.taunt = u.id; shove(S, o, dx, dy, 2, u, ev); } }
     if (a === 'order') { o.done = o.acted = false; o.moved = true; ev.push({ t: 'order', id: o.id }); }
     if (a === 'wave') { const l = lane(S, u, dx, dy, 4); ev.push({ t: 'wave', tiles: l }); for (const p of l.slice().reverse()) { const w = at(S, p.x, p.y); if (!w) continue; if (foe(u, w)) { hurt(S, w, 2, u, ev); if (get(S, w.id)) shove(S, w, dx, dy, 2, u, ev); } else if (w.side === 'hero' && !w.down) heal(S, w, 2, ev); } }
     if (a === 'spring') S.units.filter(o => o.side === 'hero' && !o.down && !o.caged && cheb(o, u) <= 2).forEach(o => { o.root = 0; heal(S, o, 3, ev); });
     if (a === 'smoke') S.units.filter(o => o.side === 'hero' && cheb(o, u) <= 1 && !o.down && !o.caged).forEach(o => { o.hidden = 1; ev.push({ t: 'hide', id: o.id }); });
-    if (a === 'crescent') S.units.filter(o => cheb(o, u) <= 1 && foe(u, o)).forEach(o => hurt(S, o, 4, u, ev));
-    if (a === 'fear') S.units.filter(o => cheb(o, u) <= 2 && foe(u, o) && known(S, o)).sort((p, q) => cheb(q, u) - cheb(p, u)).forEach(o => { let ax = Math.sign(o.x - u.x), ay = Math.sign(o.y - u.y); if (Math.abs(o.x - u.x) >= Math.abs(o.y - u.y)) ay = 0; else ax = 0; if (!def(o).boss) { o.stun = 1; ev.push({ t: 'stun', id: o.id }); } shove(S, o, ax, ay, 1, u, ev); });
+    if (a === 'crescent') S.units.filter(o => inReach(S, u, o, 1) && foe(u, o)).forEach(o => hurt(S, o, 4, u, ev));
+    if (a === 'fear') S.units.filter(o => inReach(S, u, o, 2) && foe(u, o) && known(S, o)).sort((p, q) => cheb(q, u) - cheb(p, u)).forEach(o => { let ax = Math.sign(o.x - u.x), ay = Math.sign(o.y - u.y); if (Math.abs(o.x - u.x) >= Math.abs(o.y - u.y)) ay = 0; else ax = 0; if (!def(o).boss) { o.stun = 1; ev.push({ t: 'stun', id: o.id }); } shove(S, o, ax, ay, 1, u, ev); });
     if (a === 'charge') { const n = cheb(u, o) - 1, p = [[u.x, u.y]]; for (let i = 0; i < n; i++) { u.x += dx; u.y += dy; p.push([u.x, u.y]); } if (n) ev.push({ t: 'move', id, path: p, fast: 1 }); hurt(S, o, 2 + n, u, ev); if (get(S, o.id)) shove(S, o, dx, dy, 2, u, ev); }
     if (a === 'rescue') { if (cheb(o, u) > 1) { const s = spotNear(S, u, o); o.x = s.x; o.y = s.y; ev.push({ t: 'blink', id: o.id, x: s.x, y: s.y }); } if (o.down) { o.down = 0; o.moved = o.acted = o.done = true; o.hidden = 1; } heal(S, o, 4, ev); }
     if (a === 'feed') { if (o.side === 'hero') heal(S, o, 5, ev); else { o.side = 'hero'; o.kind = 'whelp'; o.beat = 1; ev.push({ t: 'tame', id: o.id }); } }
@@ -320,13 +332,13 @@ function mob(S, u, ev, again) {
   if (u.side === 'hero' && !F.some(o => known(S, o))) return;
   if (d.boss && !again) u.turn = (u.turn || 0) + 1;
   if (d.twice && !again && u.turn % 2 === 0) { ev.push({ t: 'twice', id: u.id }); mob(S, u, ev, 1); if (get(S, u.id) && S.phase === 'play') mob(S, u, ev, 1); return; } // 쌍도끼: 잇달아 두 번 움직인다
-  if (d.quake) { if (u.turn % 2 === 0 && F.some(o => cheb(o, u) <= 2)) { ev.push({ t: 'quake', id: u.id }); F.filter(o => cheb(o, u) <= 2).forEach(o => { hurt(S, o, 3 + D.DIFF[S.diff].dmg, u, ev); }); return; } }
+  if (d.quake) { if (u.turn % 2 === 0 && F.some(o => inReach(S, u, o, 2))) { ev.push({ t: 'quake', id: u.id }); F.filter(o => inReach(S, u, o, 2)).forEach(o => { hurt(S, o, 3 + D.DIFF[S.diff].dmg, u, ev); }); return; } }
   if (d.cleave && u.turn % 2 === 0) { // 크게 휘두르기: 곁에 있는 모두를 가리지 않고 친다
-    if (F.some(o => cheb(o, u) <= 1)) { ev.push({ t: 'cleave', id: u.id }); S.units.filter(o => o !== u && !o.caged && !o.down && cheb(o, u) <= 1).forEach(o => hurt(S, o, 4 + D.DIFF[S.diff].dmg, u, ev)); return; }
+    if (F.some(o => inReach(S, u, o, 1))) { ev.push({ t: 'cleave', id: u.id }); S.units.filter(o => o !== u && !o.caged && !o.down && inReach(S, u, o, 1)).forEach(o => hurt(S, o, 4 + D.DIFF[S.diff].dmg, u, ev)); return; }
   }
   if (d.bolt && u.turn % 2 === 0) { // 초록 번개: 표적과 그 둘레 한 칸을 모두 태운다
     const o = F.filter(o => inReach(S, u, o, 4)).sort((a, b) => (b.id === u.taunt) - (a.id === u.taunt) || a.hp - b.hp)[0];
-    if (o) { const c = { x: o.x, y: o.y }; u.taunt = 0; ev.push({ t: 'bolt', id: u.id, x: c.x, y: c.y }); S.units.filter(q => q !== u && !q.caged && !q.down && cheb(q, c) <= 1).forEach(q => hurt(S, q, 3 + D.DIFF[S.diff].dmg, u, ev)); return; }
+    if (o) { const c = { x: o.x, y: o.y }; u.taunt = 0; ev.push({ t: 'bolt', id: u.id, x: c.x, y: c.y }); S.units.filter(q => q !== u && !q.caged && !q.down && inReach(S, c, q, 1)).forEach(q => hurt(S, q, 3 + D.DIFF[S.diff].dmg, u, ev)); return; }
   }
   if (d.rally && u.turn % 2 === 0) { // 연설: 제 패거리를 한 번 더 움직인다. 곁에 아무도 없으면 하나를 부른다
     const mine = S.units.filter(o => o !== u && o.side === u.side && !def(o).boss && o.awake && cheb(o, u) <= 5).map(o => o.id); ev.push({ t: 'rally', id: u.id });
@@ -335,7 +347,7 @@ function mob(S, u, ev, again) {
     return;
   }
   if (d.rune && u.turn % 2 === 0) { // 룬 망치: 곁을 치고, 보이는 이들의 머리 위 천장에 금을 낸다
-    const near = F.filter(o => cheb(o, u) <= 5);
+    const near = F.filter(o => inReach(S, u, o, 5));
     if (near.length) { ev.push({ t: 'rune', id: u.id }); near.forEach(o => { if (!S.mark.some(p => p.x === o.x && p.y === o.y)) S.mark.push({ x: o.x, y: o.y }); }); near.filter(o => cheb(o, u) <= 2).forEach(o => hurt(S, o, 2 + D.DIFF[S.diff].dmg, u, ev)); return; }
   }
   if (d.drill && u.turn % 2 === 0) { // 드릴 돌파: 한 방향 다섯 칸을 기둥째로 뚫는다
@@ -347,7 +359,7 @@ function mob(S, u, ev, again) {
     if (R) { u.taunt = 0; ev.push({ t: 'pierce', id: u.id, x: R.o.x, y: R.o.y }); R.h.forEach(o => hurt(S, o, 3 + D.DIFF[S.diff].dmg, u, ev)); return; }
   }
   if (d.sweep && u.turn % 2 === 0) { // 왕의 대검: 앞쪽 두 칸 깊이, 세 칸 너비를 휩쓸고 한 칸 밀어낸다
-    const R = N4.map(([dx, dy]) => { const l = []; for (let i = 1; i <= 2; i++) for (let k = -1; k <= 1; k++) l.push({ x: u.x + dx * i + dy * k, y: u.y + dy * i + dx * k }); return { dx, dy, l, h: F.filter(o => l.some(p => p.x === o.x && p.y === o.y) && sees(S, u, o)) }; }).filter(r => r.h.length).sort((a, b) => b.h.some(o => o.id === u.taunt) - a.h.some(o => o.id === u.taunt) || b.h.length - a.h.length)[0];
+    const R = N4.map(([dx, dy]) => { const l = []; for (let i = 1; i <= 2; i++) for (let k = -1; k <= 1; k++) l.push({ x: u.x + dx * i + dy * k, y: u.y + dy * i + dx * k }); return { dx, dy, l, h: F.filter(o => l.some(p => p.x === o.x && p.y === o.y) && clear(S, u, o)) }; }).filter(r => r.h.length).sort((a, b) => b.h.some(o => o.id === u.taunt) - a.h.some(o => o.id === u.taunt) || b.h.length - a.h.length)[0];
     if (R) { u.taunt = 0; ev.push({ t: 'sweep', id: u.id, tiles: R.l.filter(p => tile(S, p.x, p.y) !== '#') }); for (const o of R.h.sort((a, b) => cheb(b, u) - cheb(a, u))) { hurt(S, o, 4 + D.DIFF[S.diff].dmg, u, ev); if (get(S, o.id) && !o.down) shove(S, o, R.dx, R.dy, 1, u, ev); } return; }
   }
   if (d.ram && u.turn % 2 === 0 && !u.root) { // 돌진: 직선 끝의 상대를 들이받아 민다
@@ -427,5 +439,5 @@ function upgrade(S) { if (S && S.v === 2) { S.v = 3; S.squad = D.FIRST.slice(); 
   if (S && !S.stage) S.stage = 'cave'; if (S && !S.fall) { S.fall = []; S.mark = []; }
   for (const u of (S && S.units) || []) { if (u.kind === 'fire') u.kind = 'drake'; if (u.img === 'dr_fire') u.img = 'dr_horn'; if (u.kind === 'bighorn') u.img = 'dr_big'; if (u.img === 'gob_dagger') u.img = u.kind === 'horde' ? 'gob_ally' : 'gob_sword'; }
   return S && S.v === 3 ? S : null; }
-root.ENGINE = { zaps, isGang, rocks, risky, zone, zones, hot, toLearn, upgrade, bonded, W, newGame, moves, targets, move, act, end, endAll, together, threat, preview, untilBeat, takeRelic, bag, full, camp, clone, get, at, tile, isHero, heroes, active, def, stat, skillsOf, usable, known, armor, banners, cheb };
+root.ENGINE = { zaps, isGang, rocks, risky, zone, zones, hot, toLearn, upgrade, bonded, W, newGame, moves, targets, move, act, end, endAll, together, threat, preview, untilBeat, takeRelic, bag, full, camp, clone, get, at, tile, isHero, heroes, active, def, stat, clear, skillsOf, usable, known, armor, banners, cheb };
 })(typeof window === 'undefined' ? globalThis : window);
