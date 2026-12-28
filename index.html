@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>산성의 주인</title>
+<meta name="claude:search" content="고블린 일곱 가운데 다섯을 골라 직접 움직여 산성을 되찾는 1인용 던전 크롤 보드게임. 주사위 없이 덫, 밀치기, 매복으로 싸우는 전술 게임이며, 만화풍 그림과 격자 판으로 되어 있다.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="주사위 없는 1인용 던전 크롤 보드게임. 고블린 일곱 중 다섯을 골라 산성을 되찾는다.">
+<link rel="icon" href="img/lord_t.webp">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="title">
+  <section class="hero">
+    <img src="img/lord.webp" alt="사슬 달린 장대를 든 두건 쓴 고블린 워로드와 거대한 붉은 케이브 드래곤">
+    <div>
+      <h1>산성의 주인</h1>
+      <p>땅꼬마라 불리던 고블린이 드워프 왕에게서 아흐트베르크 산성을 빼앗았다. 그런데 잠깐 자리를 비운 사이 왕은 위층을 되찾았고, 아래층에서는 붉은 천을 두른 무리가 등을 돌렸다. 남은 것은 믿을 수 있는 동료와 드래곤, 그리고 꾀다.</p>
+      <button id="campgo" class="big" hidden></button>
+      <button id="resume" class="big" hidden>한 판 이어서 하기</button>
+      <fieldset id="mode"><legend>놀이 방식</legend>
+        <label><input type="radio" name="g" id="mode-camp" value="camp"><b>캠페인</b>다섯 맵을 차례로 이어 엔딩까지 간다</label>
+        <label><input type="radio" name="g" id="mode-one" value="one"><b>한 판</b>맵 하나만 골라서 한다</label></fieldset>
+      <fieldset id="pick"><legend>맵</legend></fieldset>
+      <fieldset id="diff"><legend>난이도</legend></fieldset>
+      <button id="start" class="big">함께 갈 다섯을 고른다</button>
+      <p class="links"><button id="help1" class="plain">하는 법</button><button id="dex1" class="plain">적 도감</button><button id="ends" class="plain" hidden>엔딩 다시 보기</button></p>
+    </div>
+  </section>
+  <section class="maps"><h2>다섯 개의 맵</h2><ol id="maps"></ol></section>
+</main>
+<main id="muster" hidden>
+  <header><button id="back">뒤로</button><h2>아흐트베르크의 일곱</h2></header>
+  <div id="faces"></div>
+  <article id="who"></article>
+  <footer><p id="ready" aria-live="polite"></p><button id="depart" class="big"></button></footer>
+</main>
+<main id="dex" hidden>
+  <header><button id="dback">뒤로</button><h2>적 도감</h2><span id="met"></span></header>
+  <div id="kinds"></div>
+  <article id="foe"></article>
+</main>
+<main id="talk" hidden>
+  <img id="cave" src="img/cave.webp" alt="">
+  <div id="stage"><img id="sl" alt=""><img id="sr" alt=""></div>
+  <div id="cast"></div>
+  <section id="line"><h2></h2><p aria-live="polite"></p><div><span></span><button id="tprev">이전</button><button id="tskip">건너뛰기</button><button id="tnext">다음</button></div></section>
+</main>
+<main id="game" hidden>
+  <header>
+    <button id="menu" aria-label="메뉴">메뉴</button>
+    <div id="where"><b></b><span></span></div>
+    <div id="noise" role="img"><span>소란</span><i></i></div>
+  </header>
+  <p id="goal"></p>
+  <div id="view" tabindex="0" aria-label="던전 판. 방향키로 칸을 고르고 엔터로 결정한다"><div id="board"><canvas id="floor"></canvas><div id="marks"></div><svg id="lines"></svg><div id="units"></div><div id="fx"></div></div></div>
+  <div id="tip" role="status" hidden><p></p><button>알겠다</button></div>
+  <aside id="card"></aside>
+  <section id="dock">
+    <div id="party"></div>
+    <p id="info" aria-live="polite"></p>
+    <div id="acts"></div>
+    <div id="flow"><span id="count"></span><button id="undo">되돌리기</button><button id="group">함께 이동</button><button id="pass">행동 마치기</button></div>
+  </section>
+</main>
+<dialog id="dlg"></dialog>
+<script src="js/data.js"></script><script src="js/engine.js"></script><script src="js/talk.js"></script><script src="js/scene.js"></script><script src="js/paint.js"></script><script src="js/ui.js"></script>
+</body>
+</html>
