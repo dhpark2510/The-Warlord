@@ -146,14 +146,18 @@ const banners = S => S.map.join('').split(zone(S).boss ? zone(S).need : 'B').len
 const armor = (S, u) => (def(u).armor || 0) + (tile(S, u.x, u.y) === 'Y' ? 2 : 0) + (def(u).boss ? banners(S) * 2 : 0);
 const dealt = (S, u, n, raw) => raw ? n : Math.max(1, n - armor(S, u));
 const iga = n => n + ((n.charCodeAt(n.length - 1) - 44032) % 28 ? '이' : '가');
+// 이름 있는 드워프는 왕좌 앞(fin)에 이르기 전까지 죽지 않고 물러난다
+const flees = (S, u) => !!def(u).named && !zone(S).fin;
 function hurt(S, u, n, src, ev, raw) {
   if (!get(S, u.id) || u.down) return; n = dealt(S, u, n, raw); u.hp -= n; if (src && src.side === 'hero') u.mad = 1; if (src && isGang(u) && def(u).boss && isGang(src) && src !== u) u.taunt = src.id; // 두목은 맞으면 때린 패거리부터 노린다
   u.awake = true; ev.push({ t: 'hit', id: u.id, n, src: src && src.id });
   if (u.hp > 0) return; u.hp = 0;
   if (isHero(u)) { u.down = 3; u.root = u.hidden = 0; S.stats.downs++; ev.push({ t: 'down', id: u.id }); return; }
-  S.units = S.units.filter(x => x !== u); ev.push({ t: 'die', id: u.id });
+  const back = flees(S, u), pit = tile(S, u.x, u.y) === 'o';
+  S.units = S.units.filter(x => x !== u); ev.push({ t: back ? 'retreat' : 'die', id: u.id });
   if (u.side !== 'hero') { if (src && src.side === 'hero') { S.stats.kills++; if (has(S, 'jerky') && isHero(src)) heal(S, src, 2, ev); } else if (src) S.stats.infight++; }
-  if (def(u).boss) { const n = S.units.filter(x => def(x).boss).length; if (n && !def(u).last) ev.push({ t: 'say', s: `${iga(def(u).name)} 쓰러졌다. 남은 ${S.stage === 'hall' ? '상대' : '두목'} ${n}명` }); else win(S, ev); }
+  if (def(u).boss) { const n = S.units.filter(x => def(x).boss).length; if (n && !def(u).last) ev.push({ t: 'say', s: `${iga(def(u).name)} ${back ? '위층으로 퇴각했다' : '쓰러졌다'}. 남은 ${S.stage === 'hall' ? '상대' : '두목'} ${n}명` }); else win(S, ev); }
+  else if (back) ev.push({ t: 'say', s: `${iga(def(u).name)} ${pit ? '구덩이에서 기어올라 ' : ''}위층으로 퇴각했다` });
 }
 function heal(S, u, n, ev) { const b = u.hp; u.hp = Math.min(u.max, u.hp + n); if (u.hp > b) ev.push({ t: 'heal', id: u.id, n: u.hp - b }); }
 function burst(S, x, y, src, ev) {
@@ -187,6 +191,8 @@ const usable = (S, u) => S.phase === 'play' && !u.done && !u.acted && !u.down &&
 const known = (S, u) => S.seen[u.y * W + u.x];
 const freeAt = (S, x, y) => walk(tile(S, x, y)) && !at(S, x, y);
 function spotNear(S, c, from) { const a = []; for (let y = c.y - 1; y <= c.y + 1; y++) for (let x = c.x - 1; x <= c.x + 1; x++) if (freeAt(S, x, y)) a.push({ x, y, d: Math.hypot(x - from.x, y - from.y) }); return a.sort((p, q) => p.d - q.d)[0]; }
+// 부름을 받은 이들이 설 자리. 곁이 막혀 있으면 걸어서 닿는 가까운 칸으로 넓혀, 빠지는 이가 없게 한다
+function musterSpot(S, B) { const d = field(S, B), t = { x: 4, y: B.y + 4 }; return Object.keys(d).map(k => { const [x, y] = k.split(',').map(Number); return { x, y, c: cheb(B, { x, y }) > 1 ? d[k] : 1, h: Math.hypot(x - t.x, y - t.y) }; }).filter(p => freeAt(S, p.x, p.y) && tile(S, p.x, p.y) !== 'X').sort((p, q) => p.c - q.c || p.h - q.h)[0]; }
 function lane(S, u, dx, dy, r) { const a = []; for (let i = 1; i <= r; i++) { const x = u.x + dx * i, y = u.y + dy * i; if (solid(tile(S, x, y))) break; a.push({ x, y }); } return a; }
 function line(S, u, dx, dy, r) { // 직선으로 처음 만나는 유닛
   for (let i = 1; i <= r; i++) { const x = u.x + dx * i, y = u.y + dy * i; if (solid(tile(S, x, y))) return null; const o = at(S, x, y); if (o) return { o, i }; } return null;
@@ -360,7 +366,7 @@ function mob(S, u, ev, again) {
     if (d.knock && get(S, best.o.id) && !best.o.down) { let ax = best.o.x - u.x, ay = best.o.y - u.y; if (Math.abs(ax) >= Math.abs(ay)) ay = 0; else ax = 0; shove(S, best.o, Math.sign(ax), Math.sign(ay), 1, u, ev); } return; }
   if (d.move && spots.length > 1) { let c = null; for (const o of F) { const f = field(S, o, u); for (const n of spots) { let q = 99; for (const [a, b] of N4.concat([[0, 0]])) q = Math.min(q, f[(n.x + a) + ',' + (n.y + b)] ?? 99); if (!c || q < c.q || (q === c.q && n.d < c.n.d)) c = { q, n }; } } if (c && c.q < 40) go(c.n); }
 }
-const BACK = 6; // 왕의 부름에 다시 일어선 넷의 체력
+const BACK = 6; // 왕의 부름에 돌아온 넷의 체력
 function lost(S, ev) { const L = get(S, S.leader); if (L.caged || !active(S).length) { S.phase = 'lost'; ev.push({ t: 'lost' }); } }
 function nextRound(S, ev) {
   for (const h of heroes(S)) if (h.down) { h.down--; if (!h.down) { placeCage(S, h); ev.push({ t: 'caged', id: h.id }, { t: 'say', s: def(h).name + '가 포로로 끌려갔다. 우리를 찾아 구해야 한다' }); } }
@@ -373,8 +379,10 @@ function nextRound(S, ev) {
   for (const h of heroes(S)) { h.moved = h.acted = h.done = false; h.hidden = 0; if (h.root) h.root--; for (const k in h.cds) if (h.cds[k]) h.cds[k]--; }
   if (S.quiet && S.noise) { S.noise--; } S.quiet = true;
   S.round++; S.stats.rounds++; S.beat = 0; ev.push({ t: 'round', n: S.round });
-  if (D.STAGES[S.stage].cave) crack(S, ev); else { S.fall = S.mark || []; S.mark = []; if (S.noise >= 10) dwarf(S, ev); }
-  for (const B of S.units.filter(u => def(u).boss)) if (!B.called && B.hp <= B.max / 2) { B.called = 1; for (const k of def(B).call) { const s = spotNear(S, B, { x: 4, y: B.y + 4 }); if (s) { const m = spawn(S, k, s.x, s.y, { awake: true, ...(B.gang != null && { gang: B.gang }), ...(def(B).last && { hp: BACK, max: BACK, called: 1 }) }); ev.push({ t: 'spawn', id: m.id }); } } ev.push({ t: 'say', s: def(B).cry }); }
+  if (D.STAGES[S.stage].cave) crack(S, ev); else { S.fall = S.mark || []; S.mark = []; }
+  let rose = false;
+  for (const B of S.units.filter(u => def(u).boss)) if (!B.called && B.hp <= B.max / 2) { B.called = 1; rose = true; for (const k of def(B).call) { const s = musterSpot(S, B); if (s) { S.seen[s.y * W + s.x] = true; const m = spawn(S, k, s.x, s.y, { awake: true, ...(B.gang != null && { gang: B.gang }), ...(def(B).last && { hp: BACK, max: BACK, called: 1 }) }); ev.push({ t: 'spawn', id: m.id }); } } ev.push({ t: 'say', s: def(B).cry }); }
+  if (!D.STAGES[S.stage].cave && !rose && S.noise >= 10) dwarf(S, ev); // 부름과 추격자가 한꺼번에 겹치지 않게 한 라운드 미룬다
   vision(S, ev);
 }
 // 갱도: 예고된 자리에 바위가 떨어진다. 빈칸에는 돌무더기가 남아 길과 시야를 막는다
