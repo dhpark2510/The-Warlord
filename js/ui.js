@@ -111,7 +111,7 @@ const STORY = { cave: [
   ['룬의 모루방', '망치 소리가 바로 앞에서 울린다. 늙은 룬로드가 모루 앞에 서서 마지막 룬을 새기고 있다. 저것이 끝나면 산성 아래로 통하는 길은 하나도 남지 않는다.', '룬 돌 세 개를 깨뜨릴 때마다 룬로드의 갑옷이 약해진다. 망치를 내리치면 우리가 서 있던 자리가 다음 라운드에 무너지니 반드시 비킨다.']], hall: [
   ['깃발의 회랑', '', '왕의 푸른 깃발 두 개를 내리면 두 추격자의 갑옷이 벗겨진다. 쌍도끼는 잇달아 두 번 움직이고, 석궁은 한 줄로 선 모두를 꿰뚫는다. 둥근 문양을 밟고 서면 받는 피해가 2 줄어든다.'],
   ['불꽃과 룬의 계단', '', '룬 돌 세 개를 깨면 둘의 갑옷에서 빛이 꺼진다. 드릴은 한 방향 다섯 칸을 기둥째로 뚫고, 룬 망치가 울리면 서 있던 자리가 다음 라운드에 무너진다. 줄지어 서지 말고 계속 움직인다.'],
-  ['왕좌 앞', '', '황금 문장 세 개를 떼어 내면 왕의 갑옷이 벗겨진다. 대검은 앞쪽 두 칸을 넓게 휩쓴다. 왕의 체력이 절반이 되면 앞서 싸운 넷이 다시 일어선다. 왕이 쓰러지면 싸움이 끝난다.']] };
+  ['왕좌 앞', '', '황금 문장 세 개를 떼어 내면 왕의 갑옷이 벗겨진다. 대검은 앞쪽 두 칸을 넓게 휩쓴다. 왕의 체력이 절반이 되면 앞서 물러난 넷이 왕의 곁으로 돌아온다. 왕이 쓰러지면 싸움이 끝난다.']] };
 function story() { const [a, , c] = STORY[S.stage][S.zone]; dlg(`<h2>${a}</h2><p><b>${c}</b></p><div class="row"><button data-a="go" class="big">움직인다</button></div>`, () => { shut(); tip('start'); }); }
 function help() {
   dlg(`<h2>하는 법</h2><ul class="help">
@@ -252,6 +252,7 @@ async function play(ev) {
     else if (v.t === 'hit' && e) { const b = e.querySelector('.h i'); if (u) b.style.width = Math.max(0, 100 * u.hp / u.max) + '%'; else b.style.width = '0'; e.classList.add('hitme'); setTimeout(() => e.classList.remove('hitme'), 240); if (v.n < 90 && shown(v.id)) fx('num', p.x, p.y, '', '-' + v.n); beep(190, .12, 'sawtooth', 60, .07); await wait(shown(v.id) ? 190 : 0); }
     else if (v.t === 'heal' && e) { fx('num g', p.x, p.y, '', '+' + v.n); beep(420, .16, 'sine', 760); await wait(180); }
     else if ((v.t === 'die' || v.t === 'leave') && e) { e.classList.add('off'); await wait(130); }
+    else if (v.t === 'retreat' && e) { if (shown(v.id)) { fx('num y', p.x, p.y, '', '퇴각'); beep(260, .3, 'triangle', 130, .06); } e.classList.add('off'); await wait(260); }
     else if (v.t === 'fall' && e) { fx('num y', p.x, p.y, '', '추락'); beep(500, .4, 'sine', 70); await wait(170); }
     else if (v.t === 'down') { say(E.def(u).name + '가 쓰러졌다', p); beep(240, .4, 'sawtooth', 60); await wait(250); }
     else if (v.t === 'burst') { boom(v.x, v.y, 1, ['mine', 'hall'].includes(S.stage) ? '#ff8a2add' : '#d8f23cdd'); beep(110, .3, 'sawtooth', 40, .09); paint($('#floor'), S, T); await wait(210); }
